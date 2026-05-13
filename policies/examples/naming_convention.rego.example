@@ -1,0 +1,52 @@
+# Resource naming must follow <env>-<team>-<service>-<resource>.
+# What: enforce a consistent naming pattern on top-level resources.
+# Why: discoverability, cost attribution, runbook automation.
+# How to apply: swap the regex for your org's naming spec.
+package main
+
+name_pattern := "^(dev|staging|prod)-[a-z0-9]+-[a-z0-9-]+$"
+
+# Which resource types have a "name" we care about at the top level.
+named_resource_types := {
+	"aws_s3_bucket",
+	"aws_dynamodb_table",
+	"aws_iam_role",
+	"aws_lambda_function",
+	"aws_ecs_cluster",
+}
+
+deny[msg] {
+	r := input.resource_changes[_]
+	named_resource_types[r.type]
+	r.change.actions[_] != "delete"
+	name := resolved_name(r)
+	name != ""
+	not regex.match(name_pattern, name)
+	msg := sprintf("%s name %q does not match %s", [r.address, name, name_pattern])
+}
+
+# Different resource types store the "name" field under different keys.
+resolved_name(r) := name {
+	r.type == "aws_s3_bucket"
+	name := object.get(r.change.after, "bucket", "")
+}
+
+resolved_name(r) := name {
+	r.type == "aws_dynamodb_table"
+	name := object.get(r.change.after, "name", "")
+}
+
+resolved_name(r) := name {
+	r.type == "aws_iam_role"
+	name := object.get(r.change.after, "name", "")
+}
+
+resolved_name(r) := name {
+	r.type == "aws_lambda_function"
+	name := object.get(r.change.after, "function_name", "")
+}
+
+resolved_name(r) := name {
+	r.type == "aws_ecs_cluster"
+	name := object.get(r.change.after, "name", "")
+}

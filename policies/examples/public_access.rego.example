@@ -1,0 +1,31 @@
+# No unintended public exposure: RDS public, Lambda URL public, API Gateway none-auth.
+# What: block public-by-default misconfigurations across several services.
+# Why: reduces blast radius of accidental misconfigs.
+# How to apply: there are legitimate use cases for each of these — document
+#   exceptions and allowlist by resource address when needed.
+package main
+
+deny[msg] {
+	r := input.resource_changes[_]
+	r.type == "aws_db_instance"
+	r.change.actions[_] != "delete"
+	r.change.after.publicly_accessible == true
+	msg := sprintf("%s has publicly_accessible=true", [r.address])
+}
+
+deny[msg] {
+	r := input.resource_changes[_]
+	r.type == "aws_lambda_function_url"
+	r.change.actions[_] != "delete"
+	r.change.after.authorization_type == "NONE"
+	msg := sprintf("%s is a Lambda function URL with NONE authorization", [r.address])
+}
+
+deny[msg] {
+	r := input.resource_changes[_]
+	r.type == "aws_api_gateway_method"
+	r.change.actions[_] != "delete"
+	r.change.after.authorization == "NONE"
+	not object.get(r.change.after, "api_key_required", false)
+	msg := sprintf("%s has authorization=NONE and no api_key", [r.address])
+}

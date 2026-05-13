@@ -1,0 +1,58 @@
+# Tag schema — enforce org-standard tag keys and value shapes.
+# What: every taggable resource must carry CostCenter, DataClass, BackupTier.
+# Why: finance chargeback, data governance, backup SLOs.
+# How to apply: align required_tags with your org's tagging spec. Value regexes
+#   should mirror what your tagging service produces.
+package main
+
+required_cost_center_pattern := "^cc-[0-9]{4}$"
+allowed_data_classes := {"public", "internal", "confidential", "restricted"}
+allowed_backup_tiers := {"none", "daily", "hourly", "continuous"}
+
+deny[msg] {
+	r := input.resource_changes[_]
+	r.change.actions[_] != "delete"
+	has_tags_field(r.type)
+	tags := object.get(r.change.after, "tags", {})
+	not tags.CostCenter
+	msg := sprintf("%s missing tag CostCenter", [r.address])
+}
+
+deny[msg] {
+	r := input.resource_changes[_]
+	r.change.actions[_] != "delete"
+	has_tags_field(r.type)
+	tags := object.get(r.change.after, "tags", {})
+	tags.CostCenter
+	not regex.match(required_cost_center_pattern, tags.CostCenter)
+	msg := sprintf("%s CostCenter %q does not match %s", [r.address, tags.CostCenter, required_cost_center_pattern])
+}
+
+deny[msg] {
+	r := input.resource_changes[_]
+	r.change.actions[_] != "delete"
+	has_tags_field(r.type)
+	tags := object.get(r.change.after, "tags", {})
+	dc := object.get(tags, "DataClass", "")
+	dc != ""
+	not allowed_data_classes[dc]
+	msg := sprintf("%s DataClass %q not in %v", [r.address, dc, allowed_data_classes])
+}
+
+# Only apply to resource types that accept tags. Extend this set as needed.
+has_tags_field(t) {
+	t == "aws_s3_bucket"
+}
+
+has_tags_field(t) {
+	t == "aws_dynamodb_table"
+}
+
+has_tags_field(t) {
+	t == "aws_iam_role"
+}
+
+has_tags_field(t) {
+	startswith(t, "aws_")
+	endswith(t, "_instance")
+}

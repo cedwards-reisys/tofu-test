@@ -1,0 +1,27 @@
+# Require customer-managed KMS (CMK) for S3 and DynamoDB encryption.
+# What: deny S3 and DynamoDB resources using AWS-managed keys (SSE-S3 / DEFAULT).
+# Why: PCI-DSS, FedRAMP, internal compliance that requires key rotation
+#   control and CloudTrail auditability of key usage.
+# How to apply: requires you to provision KMS CMKs elsewhere. Can be noisy
+#   during rollout — phase in per-environment.
+package main
+
+deny[msg] {
+	r := input.resource_changes[_]
+	r.type == "aws_s3_bucket_server_side_encryption_configuration"
+	r.change.actions[_] != "delete"
+	rule := r.change.after.rule[_]
+	algo := rule.apply_server_side_encryption_by_default[0].sse_algorithm
+	algo != "aws:kms"
+	msg := sprintf("%s uses %q — require aws:kms", [r.address, algo])
+}
+
+deny[msg] {
+	r := input.resource_changes[_]
+	r.type == "aws_dynamodb_table"
+	r.change.actions[_] != "delete"
+	sse := r.change.after.server_side_encryption[0]
+	sse.enabled == true
+	not sse.kms_key_arn
+	msg := sprintf("%s uses AWS-managed DynamoDB encryption — require CMK", [r.address])
+}

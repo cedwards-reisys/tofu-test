@@ -1,0 +1,37 @@
+# No wildcard IAM actions or resources.
+# What: reject IAM policies containing Action: "*" or Resource: "*".
+# Why: CIS benchmark, least-privilege, audit readiness.
+# How to apply: you may need to allow narrow exceptions (e.g. CloudWatch Logs)
+#   — add those to the allow list explicitly rather than disabling this rule.
+package main
+
+# Inline JSON policy documents live in `assume_role_policy` or `policy` fields
+# as strings. We parse and walk statements.
+deny[msg] {
+	r := input.resource_changes[_]
+	r.type == "aws_iam_policy"
+	r.change.actions[_] != "delete"
+	doc := json.unmarshal(r.change.after.policy)
+	stmt := doc.Statement[_]
+	has_wildcard(stmt.Action)
+	msg := sprintf("%s contains wildcard Action", [r.address])
+}
+
+deny[msg] {
+	r := input.resource_changes[_]
+	r.type == "aws_iam_policy"
+	r.change.actions[_] != "delete"
+	doc := json.unmarshal(r.change.after.policy)
+	stmt := doc.Statement[_]
+	has_wildcard(stmt.Resource)
+	msg := sprintf("%s contains wildcard Resource", [r.address])
+}
+
+has_wildcard(v) {
+	v == "*"
+}
+
+has_wildcard(v) {
+	is_array(v)
+	v[_] == "*"
+}

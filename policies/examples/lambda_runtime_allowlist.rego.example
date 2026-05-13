@@ -1,0 +1,23 @@
+# Lambda runtime allowlist — reject deprecated/EOL runtimes.
+# What: only currently-supported Lambda runtimes are permitted.
+# Why: AWS deprecates runtimes; deprecated runtimes stop receiving security patches.
+# How to apply: maintain this list against
+#   https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html
+package main
+
+allowed_runtimes := {
+	"python3.11", "python3.12", "python3.13",
+	"nodejs20.x", "nodejs22.x",
+	"java17", "java21",
+	"provided.al2023",
+}
+
+deny[msg] {
+	r := input.resource_changes[_]
+	r.type == "aws_lambda_function"
+	r.change.actions[_] != "delete"
+	runtime := r.change.after.runtime
+	runtime != ""
+	not allowed_runtimes[runtime]
+	msg := sprintf("%s uses disallowed runtime %q", [r.address, runtime])
+}

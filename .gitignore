@@ -1,0 +1,9 @@
+# NOTE: .terraform.lock.hcl IS committed (pins provider versions for reproducibility).
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan.json
+plan.*.json
+/tmp/
+checkov.sarif

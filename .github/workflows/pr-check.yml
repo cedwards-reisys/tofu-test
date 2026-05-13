@@ -1,0 +1,145 @@
+name: tofu-test PR check
+
+on:
+  pull_request:
+    paths:
+      - "**/*.tf"
+      - "**/*.tftest.hcl"
+      - "policies/**"
+      - "tests/**"
+      - "Dockerfile"
+      - ".checkov.yaml"
+      - ".tflint.hcl"
+      - "VERSION"
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: tofu-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tofu-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+      security-events: write # for SARIF upload
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build tofu-test image (cached)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          tags: tofu-test:local
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Stage 1 — static (incl. checkov on raw HCL). Fails fast on CIS/security issues
+      # before we even start moto.
+      - name: Static (fmt, tflint, validate, checkov-HCL)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/work" \
+            -e SKIP_UNIT=1 -e SKIP_POLICY=1 -e SKIP_MOTO_COVERAGE=1 \
+            -e SKIP_INTEGRATION=1 -e SKIP_SNAPSHOT=1 \
+            tofu-test:local run-tests
+
+      - name: Unit + policy + moto-coverage
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/work" \
+            -e SKIP_FMT=1 -e SKIP_LINT=1 -e SKIP_VALIDATE=1 -e SKIP_CHECKOV=1 \
+            -e SKIP_INTEGRATION=1 -e SKIP_SNAPSHOT=1 \
+            tofu-test:local run-tests
+
+      - name: Integration (moto)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/work" \
+            -e SKIP_FMT=1 -e SKIP_LINT=1 -e SKIP_VALIDATE=1 -e SKIP_CHECKOV=1 \
+            -e SKIP_UNIT=1 -e SKIP_POLICY=1 -e SKIP_MOTO_COVERAGE=1 \
+            -e SKIP_SNAPSHOT=1 \
+            tofu-test:local run-tests
+
+      - name: Plan snapshot diff
+        id: snapshot
+        run: |
+          set +e
+          docker run --rm -v "${{ github.workspace }}:/work" \
+            -e SKIP_FMT=1 -e SKIP_LINT=1 -e SKIP_VALIDATE=1 -e SKIP_CHECKOV=1 \
+            -e SKIP_UNIT=1 -e SKIP_POLICY=1 -e SKIP_MOTO_COVERAGE=1 \
+            -e SKIP_INTEGRATION=1 \
+            tofu-test:local run-tests 2>&1 | tee /tmp/snapshot.out
+          echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+          exit "${PIPESTATUS[0]}"
+        continue-on-error: true
+
+      - name: Checkov SARIF
+        if: always()
+        continue-on-error: true
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/work" \
+            --entrypoint checkov tofu-test:local \
+            --config-file .checkov.yaml --directory . \
+            --output sarif --output-file-path /work/checkov.sarif
+
+      - name: Upload SARIF
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: checkov.sarif
+          category: checkov
+
+      # Surface the plan-snapshot delta and checkov summary on the PR directly
+      # so reviewers don't have to dig through logs.
+      - name: Comment on PR with pipeline summary
+        if: github.event_name == 'pull_request' && always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let snapshot = '';
+            try {
+              snapshot = fs.readFileSync('/tmp/snapshot.out', 'utf8').slice(-6000);
+            } catch (e) { snapshot = '(no snapshot output)'; }
+
+            const body = [
+              '## tofu-test PR check',
+              '',
+              `Snapshot stage exit: \`${{ steps.snapshot.outputs.exit_code || 'n/a' }}\``,
+              '',
+              '<details><summary>Snapshot stage output (tail)</summary>',
+              '',
+              '```',
+              snapshot,
+              '```',
+              '',
+              '</details>',
+              '',
+              'See the **Security → Code scanning** tab for the Checkov SARIF results.',
+            ].join('\n');
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body,
+            });
+
+      # Fail the overall job if the snapshot stage failed — we only soft-failed it above
+      # so the PR comment could still post.
+      - name: Enforce snapshot result
+        if: always()
+        run: |
+          code="${{ steps.snapshot.outputs.exit_code }}"
+          if [[ -n "$code" && "$code" != "0" ]]; then
+            echo "snapshot stage failed with exit $code"
+            exit "$code"
+          fi

@@ -1,0 +1,18 @@
+# Region allowlist — reject any resource created outside approved regions.
+# Rename this file to .rego to activate.
+#
+# What: every resource must be in an allowed AWS region.
+# Why: compliance (data residency), cost containment, avoid accidental deploys.
+# How to apply: tune allowed_regions; consider per-environment overrides.
+package main
+
+allowed_regions := {"us-east-2", "us-west-2"}
+
+deny[msg] {
+	r := input.resource_changes[_]
+	r.change.actions[_] != "delete"
+	region := object.get(r.change.after, "region", "")
+	region != ""
+	not allowed_regions[region]
+	msg := sprintf("%s is in disallowed region %q (allowed: %v)", [r.address, region, allowed_regions])
+}

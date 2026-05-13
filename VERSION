@@ -1,0 +1,8 @@
+tofu=1.8.5
+tflint=0.54.0
+tflint-ruleset-aws=0.32.0
+conftest=0.56.0
+moto=5.0.20
+checkov=3.2.334
+aws-provider=5.70
+image-schema=1

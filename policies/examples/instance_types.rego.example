@@ -1,0 +1,34 @@
+# Instance type allowlist — reject unapproved EC2/RDS instance types.
+# What: only approved instance types are permitted.
+# Why: cost controls, standardization on known-good shapes, block expensive families.
+# How to apply: align allowlists with procurement/FinOps sign-off.
+package main
+
+allowed_ec2_types := {
+	"t3.micro", "t3.small", "t3.medium",
+	"m5.large", "m5.xlarge",
+	"c5.large", "c5.xlarge",
+}
+
+allowed_rds_types := {
+	"db.t3.micro", "db.t3.small",
+	"db.m5.large", "db.r5.large",
+}
+
+deny[msg] {
+	r := input.resource_changes[_]
+	r.type == "aws_instance"
+	r.change.actions[_] != "delete"
+	itype := r.change.after.instance_type
+	not allowed_ec2_types[itype]
+	msg := sprintf("%s uses disallowed EC2 instance_type %q", [r.address, itype])
+}
+
+deny[msg] {
+	r := input.resource_changes[_]
+	r.type == "aws_db_instance"
+	r.change.actions[_] != "delete"
+	itype := r.change.after.instance_class
+	not allowed_rds_types[itype]
+	msg := sprintf("%s uses disallowed RDS instance_class %q", [r.address, itype])
+}

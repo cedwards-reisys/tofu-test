@@ -1,0 +1,32 @@
+# Require VPC endpoints for S3 and DynamoDB when a VPC is created.
+# What: every VPC must have S3 and DynamoDB gateway endpoints.
+# Why: keeps traffic off the public internet, reduces NAT data costs.
+# How to apply: may not fit every architecture — disable for VPCs that
+#   intentionally use public AWS API endpoints.
+package main
+
+required_endpoints := {"s3", "dynamodb"}
+
+vpcs[vpc] {
+	vpc := input.resource_changes[_]
+	vpc.type == "aws_vpc"
+	vpc.change.actions[_] != "delete"
+}
+
+endpoints_for_vpc(vpc_addr) := names {
+	names := {svc |
+		ep := input.resource_changes[_]
+		ep.type == "aws_vpc_endpoint"
+		# Rough heuristic: endpoint references the vpc by address lineage.
+		# For strict matching, compare resolved vpc_id values after plan.
+		contains(ep.change.after.service_name, svc)
+		required_endpoints[svc]
+	}
+}
+
+deny[msg] {
+	vpc := vpcs[_]
+	missing := required_endpoints - endpoints_for_vpc(vpc.address)
+	count(missing) > 0
+	msg := sprintf("%s is missing required VPC endpoints: %v", [vpc.address, missing])
+}

@@ -1,0 +1,74 @@
+// Jenkins declarative pipeline equivalent to the GitHub Actions workflow.
+// Same four stages; same docker image; same offline posture.
+pipeline {
+  agent {
+    label 'docker'
+  }
+
+  options {
+    timeout(time: 15, unit: 'MINUTES')
+    disableConcurrentBuilds()
+    ansiColor('xterm')
+  }
+
+  environment {
+    IMAGE = 'tofu-test:local'
+  }
+
+  stages {
+    stage('Build image') {
+      steps {
+        sh 'docker build -t ${IMAGE} .'
+      }
+    }
+
+    stage('Static (fmt / tflint / validate / checkov)') {
+      steps {
+        sh '''
+          docker run --rm -v "$PWD:/work" \
+            -e SKIP_UNIT=1 -e SKIP_POLICY=1 -e SKIP_INTEGRATION=1 -e SKIP_SNAPSHOT=1 \
+            ${IMAGE} run-tests
+        '''
+      }
+    }
+
+    stage('Unit + policy') {
+      steps {
+        sh '''
+          docker run --rm -v "$PWD:/work" \
+            -e SKIP_FMT=1 -e SKIP_LINT=1 -e SKIP_VALIDATE=1 -e SKIP_CHECKOV=1 \
+            -e SKIP_INTEGRATION=1 -e SKIP_SNAPSHOT=1 \
+            ${IMAGE} run-tests
+        '''
+      }
+    }
+
+    stage('Integration (moto)') {
+      steps {
+        sh '''
+          docker run --rm -v "$PWD:/work" \
+            -e SKIP_FMT=1 -e SKIP_LINT=1 -e SKIP_VALIDATE=1 -e SKIP_CHECKOV=1 \
+            -e SKIP_UNIT=1 -e SKIP_POLICY=1 -e SKIP_SNAPSHOT=1 \
+            ${IMAGE} run-tests
+        '''
+      }
+    }
+
+    stage('Plan snapshot') {
+      steps {
+        sh '''
+          docker run --rm -v "$PWD:/work" \
+            -e SKIP_FMT=1 -e SKIP_LINT=1 -e SKIP_VALIDATE=1 -e SKIP_CHECKOV=1 \
+            -e SKIP_UNIT=1 -e SKIP_POLICY=1 -e SKIP_INTEGRATION=1 \
+            ${IMAGE} run-tests
+        '''
+      }
+    }
+  }
+
+  post {
+    always {
+      archiveArtifacts artifacts: 'snapshots/**/*.json', allowEmptyArchive: true
+    }
+  }
+}

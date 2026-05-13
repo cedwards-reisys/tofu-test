@@ -1,0 +1,14 @@
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan.json
+plan.*.json
+snapshots/
+.git/
+.github/
+ci/
+.claude/
+*.md
+checkov.sarif

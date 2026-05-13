@@ -1,0 +1,30 @@
+# Reject 0.0.0.0/0 ingress on non-HTTP/HTTPS ports.
+# What: security group rules must not open arbitrary ports to the internet.
+# Why: prevents accidental exposure of SSH/DB/admin ports.
+# How to apply: extend allowed_public_ports for load balancers that genuinely
+#   need internet ingress. Consider tightening further (drop 80).
+package main
+
+allowed_public_ports := {80, 443}
+
+deny[msg] {
+	r := input.resource_changes[_]
+	r.type == "aws_security_group_rule"
+	r.change.actions[_] != "delete"
+	r.change.after.type == "ingress"
+	cidrs := object.get(r.change.after, "cidr_blocks", [])
+	cidrs[_] == "0.0.0.0/0"
+	port := r.change.after.from_port
+	not allowed_public_ports[port]
+	msg := sprintf("%s allows 0.0.0.0/0 ingress on port %d", [r.address, port])
+}
+
+deny[msg] {
+	r := input.resource_changes[_]
+	r.type == "aws_vpc_security_group_ingress_rule"
+	r.change.actions[_] != "delete"
+	r.change.after.cidr_ipv4 == "0.0.0.0/0"
+	port := r.change.after.from_port
+	not allowed_public_ports[port]
+	msg := sprintf("%s allows 0.0.0.0/0 ingress on port %d", [r.address, port])
+}

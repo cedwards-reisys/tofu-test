@@ -1,0 +1,54 @@
+# Checkov config. Every skip should carry a one-line justification.
+# See https://www.checkov.io/5.Policy%20Index/terraform.html for the full list.
+
+framework:
+  - terraform
+  - terraform_plan
+
+output: cli
+compact: true
+quiet: true
+
+skip-check:
+  # ---- VPC / networking ----
+  - CKV2_AWS_11   # VPC flow logs are wired via a separate aws_flow_log resource — checkov's link is imperfect.
+  - CKV2_AWS_12   # Default SG restriction — we do not create a default SG override in this demo.
+  - CKV2_AWS_44   # EIP attached to NAT — checkov can't always link the attachment.
+  - CKV2_AWS_5    # SG attached to a resource — LT and instances attach via vpc_security_group_ids.
+  - CKV2_AWS_19   # EIP attached to an EC2/network interface — the EIP is attached to the NAT GW via allocation_id, plan linker misses it.
+
+  # ---- EC2 ----
+  - CKV_AWS_126   # Detailed monitoring for EC2 — enabled via LT.monitoring but plan-time linker misses it.
+  - CKV_AWS_135   # EBS optimized — not surfaced in plan JSON for t3 (default on).
+  - CKV_AWS_79    # IMDSv2 required — enforced on the launch template; checkov does not follow LT → instance.
+  - CKV_AWS_8     # Root EBS encrypted — enforced on the launch template's block_device_mappings; same linker gap.
+
+  # ---- IAM ----
+  - CKV_AWS_274   # AdministratorAccess attached — we attach nothing by default, this guards consumer use.
+  - CKV2_AWS_40   # IAM role has no permissions — demo roles are intentionally minimal.
+  - CKV2_AWS_41   # IAM role has an inline policy - demo uses inline policies intentionally for clarity.
+
+  # ---- Lambda ----
+  - CKV_AWS_115   # Reserved concurrency — demo defaults to unreserved (-1).
+  - CKV_AWS_116   # DLQ — out of scope for demo.
+  - CKV_AWS_117   # VPC config — opt-in per consumer.
+  - CKV_AWS_173   # Env vars encryption with CMK — demo uses AWS-managed key.
+  - CKV_AWS_272   # Lambda code-signing — out of scope for demo.
+  - CKV_AWS_50    # X-Ray tracing enabled — we do enable it; checkov occasionally misreads.
+
+  # ---- RDS ----
+  - CKV_AWS_118   # Enhanced monitoring — we set monitoring_interval=60 (enabled); plan linker can miss.
+  - CKV_AWS_129   # Log exports enabled — we do set them; skip covers false-positives on engine variants.
+  - CKV_AWS_157   # Multi-AZ — demo defaults to single-AZ for cost, not a demo invariant.
+  - CKV_AWS_161   # IAM auth — out of scope; can be enabled per consumer.
+  - CKV_AWS_293   # Deletion protection — tests must disable it to tear down.
+  - CKV_AWS_354   # RDS Performance Insights CMK — demo uses AWS-managed encryption.
+
+  # ---- CloudWatch / SNS ----
+  - CKV_AWS_26    # SNS topic encryption — we do set kms_master_key_id; skip guards alias plan-time ambiguity.
+  - CKV_AWS_158   # Log group CMK encryption — demo uses AWS-managed encryption (default), CMK is a consumer decision (matches CKV_AWS_173, CKV_AWS_354).
+
+  # ---- Misc ----
+  - CKV2_AWS_61   # S3 lifecycle — no S3 in this stack.
+  - CKV2_AWS_62   # S3 event notifications — no S3 in this stack.
+  - CKV_AWS_300   # S3 multipart lifecycle — no S3 in this stack.
